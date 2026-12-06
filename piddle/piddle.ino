@@ -102,14 +102,11 @@ RTC_NOINIT_ATTR static Configuration_t rtcSavedConfiguration;
 RTC_NOINIT_ATTR static uint32_t rtcSavedConfigurationMagic;
 
 Preferences preferences;
-// Debounces Preferences (NVS) writes while the BLE config page is actively streaming slider
-// updates (every ~40ms while dragging) - we only persist once activity settles, not on every
-// single field update. pendingSaveFields accumulates (1 << BleConfigField) bits across polls
-// during the debounce window, so the eventual save only rewrites the fields that actually
-// changed instead of every field.
+// Defers Preferences (NVS) writes while the BLE config page is connected and streaming slider
+// updates (every ~40ms while dragging) - we persist when the client disconnects (or right before
+// a reboot), not on every field update. pendingSaveFields accumulates (1 << BleConfigField) bits
+// across polls, so the eventual save only rewrites the fields that actually changed.
 static volatile uint16_t pendingSaveFields = 0;
-static uint32_t lastConfigChangeMillis = 0;
-const uint32_t CONFIG_SAVE_DEBOUNCE_MS = 1000;
 
 void loadConfigFromPreferences(Configuration_t& config) {
   preferences.begin("piddle", true);
@@ -432,7 +429,6 @@ void loop() {
         portEXIT_CRITICAL(&configMux);
 
         pendingSaveFields |= changedFields;
-        lastConfigChangeMillis = millis();
       }
     }
   }
@@ -455,10 +451,11 @@ void loop() {
     }
   }
 
-  // Debounced NVS save: while BLE config is actively streaming slider updates (every ~40ms while
-  // dragging), only persist once changes have settled, to avoid hammering flash - and even then,
-  // only the specific field(s) that changed rather than the whole configuration.
-  if (pendingSaveFields != 0 && millis() - lastConfigChangeMillis > CONFIG_SAVE_DEBOUNCE_MS) {
+  // NVS save: slider updates stream in every ~40ms while dragging, so we don't write flash while
+  // a BLE client is connected. Pending changes are persisted once it disconnects (only the
+  // field(s) that changed). If the device reboots first (BLE config timeout, mode switch), the
+  // reboot paths above save them instead.
+  if (pendingSaveFields != 0 && !isBleClientConnected()) {
     saveConfigFieldsToPreferences(configuration, pendingSaveFields);
     pendingSaveFields = 0;
   }
