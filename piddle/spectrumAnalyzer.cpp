@@ -12,6 +12,7 @@
 #include "bluetoothAudio.hpp"
 #include "constants.hpp"
 #include "esp32-fft.hpp"
+#include "powerUsage.hpp"
 
 // Set this to 1 if you want to from both ends of the LED strips. Primarily used for testing and
 // development when I don't want to have 10 strips all hooked up at once.
@@ -497,14 +498,21 @@ void displaySpectrumAnalyzer(
     ), static_cast<unsigned char>(32));
   }
   // My voltage converter can only output 10A, so limit to half of that
-  const int max_ma = 5000;
-  const int limitedBrightness = calculate_max_brightness_for_power_vmA(
+  const float maxAmps = 5.0f;
+  const int limitedBrightness = maxBrightnessForAmps12V(
     reinterpret_cast<CRGB*>(leds),
     STRIP_COUNT * LEDS_PER_STRIP,
     sliderBrightness,
-    12,
-    max_ma
+    maxAmps
   );
+
+  // Light up the last LED if we're limited
+  const bool isLimited = limitedBrightness < brightness;
+  const auto limitedColor = isLimited ? CRGB::Red : CRGB::Black;
+  for (int i = 0; i < STRIP_COUNT; ++i) {
+    leds[i][LEDS_PER_STRIP - BLANK_LEDS_AT_END + 5] = limitedColor;
+  }
+
   brightness = min(diodeBrightness, limitedBrightness);
   driver.setBrightness(brightness);
 

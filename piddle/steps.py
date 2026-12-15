@@ -49,6 +49,7 @@ def main():
 
         lower = upper
     print("Remaining buckets are empty because they're above note range")
+    print(f"length:{len(skips)} loops:{round(len(skips) / 14, 2)} double-loops:{round(len(skips) / 28, 2)}")
     print()
     print(f"// Generated from python3 steps.py {bucket_count} {frequency} {'-s' if args.sharps else ''}")
     print(f"static const int SAMPLE_COUNT = {bucket_count};")
