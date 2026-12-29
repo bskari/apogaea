@@ -17,10 +17,10 @@
 // letting the spectrum shift down to the end of the strips.
 static const char* const BLANK_TRACK_TITLE = "touch-no-voices";
 static const char* const BLANK_TRACK_TITLE_2 = "Touch (feat. Paul Williams)";
-static const uint32_t BLANK_AFTER_MS = (7 * 60 + 35) * 1000; // 7:35 into the song
+static const uint32_t BLANK_AFTER_MS = (7 * 60 + 33) * 1000; // 7:33 into the song
 static const uint32_t BRIGHTNESS_RAMP_END_MS = (7 * 60 + 45) * 1000; // 7:45 into the song
-static const int BRIGHTNESS_RAMP_STEP = 10;
-static const uint32_t BRIGHTNESS_RAMP_INTERVAL_MS = 500;
+static const int BRIGHTNESS_RAMP_STEP = 5;
+static const uint32_t BRIGHTNESS_RAMP_INTERVAL_MS = 250;
 static const uint32_t BLANK_LOW_SAMPLE_COUNT = 1000; // consecutive quiet samples
 static const float QUIET_SAMPLE_CUTOFF = .20;
 

@@ -13,6 +13,7 @@
 #include "constants.hpp"
 #include "esp32-fft.hpp"
 #include "powerUsage.hpp"
+#include "spectrumAnalyzer.hpp"
 
 // Set this to 1 if you want to from both ends of the LED strips. Primarily used for testing and
 // development when I don't want to have 10 strips all hooked up at once.
@@ -410,12 +411,15 @@ uint8_t getLimitedBrightness(const uint8_t requestedBrightness, const bool showC
   return limitedBrightness;
 }
 
-[[maybe_unused]] void logPowerUsage() {
-  static uint32_t lastLogMs = 0;
-  if (millis() - lastLogMs <= 2000) {
-    return;
+[[maybe_unused]] void logPowerUsage(const bool showAverage) {
+  // Only throttle the periodic log, so that boost changes are always logged immediately
+  if (showAverage) {
+    static uint32_t lastLogMs = 0;
+    if (millis() - lastLogMs <= 2000) {
+      return;
+    }
+    lastLogMs = millis();
   }
-  lastLogMs = millis();
 
   const CRGB* const pixels = reinterpret_cast<CRGB*>(leds);
   const size_t pixelCount = STRIP_COUNT * LEDS_PER_STRIP;
@@ -453,14 +457,16 @@ uint8_t getLimitedBrightness(const uint8_t requestedBrightness, const bool showC
     static_cast<unsigned long>(actualMw / volts),
     lastAppliedBrightness
   );
-  Serial.printf(
-    "Power average of last %d: unlimited %lu mW %lu mA, actual %lu mW %lu mA\n",
-    count,
-    static_cast<unsigned long>(unlimitedSum / count),
-    static_cast<unsigned long>(unlimitedSum / count / volts),
-    static_cast<unsigned long>(actualSum / count),
-    static_cast<unsigned long>(actualSum / count / volts)
-  );
+  if (showAverage) {
+    Serial.printf(
+      "Power average of last %d: unlimited %lu mW %lu mA, actual %lu mW %lu mA\n",
+      count,
+      static_cast<unsigned long>(unlimitedSum / count),
+      static_cast<unsigned long>(unlimitedSum / count / volts),
+      static_cast<unsigned long>(actualSum / count),
+      static_cast<unsigned long>(actualSum / count / volts)
+    );
+  }
 }
 
 void displaySpectrumAnalyzer(
@@ -562,16 +568,26 @@ void displaySpectrumAnalyzer(
     const auto render_us = micros() - part_us;
   #endif
 
-  // The boost is added before the power limiter below, so the power budget and diode cap still apply.
   const int sliderBrightness = min(
-    static_cast<int>(static_cast<float>(brightness_p) * 255.0f / 100.0f) + getBrightnessBoost(),
+    static_cast<int>(static_cast<float>(brightness_p) * 255.0f / 100.0f),
     255
   );
 
+  // The boost is added before the power limiter below, so the power budget and diode cap still apply.
+  const uint8_t brightnessBoost = getBrightnessBoost();
+  const int boostedBrightness = min(sliderBrightness + brightnessBoost, 255);
+
   // Must happen before the converter LEDs are blanked and the indicator is drawn below
-  const uint8_t limitBrightness = getLimitedBrightness(sliderBrightness, showConverterLeds);
-  driver.setBrightness(min(limitBrightness, sliderBrightness));
-  const bool isLimited = limitBrightness > sliderBrightness;
+  const uint8_t limitBrightness = getLimitedBrightness(boostedBrightness, showConverterLeds);
+  driver.setBrightness(min(limitBrightness, boostedBrightness));
+  const bool isLimited = limitBrightness < boostedBrightness;
+
+  // Log after the limiter so the power estimate includes the new boost
+  static uint8_t previousBrightnessBoost = 0;
+  if (previousBrightnessBoost != brightnessBoost) {
+    logPowerUsage(false);
+  }
+  previousBrightnessBoost = brightnessBoost;
 
   // Light up the last LED if we're limited
   const auto limitedColor = isLimited ? CRGB::Red : CRGB::Black;

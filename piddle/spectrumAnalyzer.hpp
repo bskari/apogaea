@@ -11,9 +11,10 @@ void setupSpectrumAnalyzer();
 // before every show. Returns true if the power budget lowered it.
 uint8_t getLimitedBrightness(uint8_t requestedBrightness, bool showConverterLeds);
 
-// Call after every show. At most once a second, logs the estimated power at the requested and at
-// the applied brightness from the last setLimitedBrightness, plus the average of the last 60.
-void logPowerUsage();
+// Logs the estimated power at the requested and at the applied brightness from the last
+// getLimitedBrightness. With `showAverage`, also logs the average of the last 30 measurements, and
+// does nothing if called again within 2 seconds, so it's safe to call after every show.
+void logPowerUsage(bool showAverage = true);
 void collectSamples();
 
 // Write mono samples from a Bluetooth A2DP stream into the shared circular buffer.
