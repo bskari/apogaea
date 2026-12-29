@@ -451,6 +451,7 @@ void loop() {
     }
   }
 
+#ifndef ARTNET_IMAGE
   // NVS save: slider updates stream in every ~40ms while dragging, so we don't write flash while
   // a BLE client is connected. Pending changes are persisted once it disconnects (only the
   // field(s) that changed). If the device reboots first (BLE config timeout, mode switch), the
@@ -459,6 +460,7 @@ void loop() {
     saveConfigFieldsToPreferences(configuration, pendingSaveFields);
     pendingSaveFields = 0;
   }
+#endif
 
   #ifdef LOG_DEBUG
     // Periodically log stack/heap headroom to help diagnose crashes (e.g. when Bluetooth connects).
@@ -534,6 +536,9 @@ void displayLedsFunction(void*) {
           leds[i][0] = CRGB::Black;
         }
       }
+      setLimitedBrightness(
+        min(configuration.brightnessSlider * 255 / 100, 255),
+        configuration.showConverterLedsSwitch);
       driver.showPixels();
       swapChannels(configuration.rgb);
       xSemaphoreGive(artNetPixelsMutex);
