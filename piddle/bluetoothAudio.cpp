@@ -23,6 +23,8 @@ static const int BRIGHTNESS_RAMP_STEP = 5;
 static const uint32_t BRIGHTNESS_RAMP_INTERVAL_MS = 250;
 static const uint32_t BLANK_LOW_SAMPLE_COUNT = 1000; // consecutive quiet samples
 static const float QUIET_SAMPLE_CUTOFF = .20;
+// A reported play position this far ahead of the song timer means the user fast forwarded
+static const uint32_t SEEK_TOLERANCE_MS = 3000;
 
 static BluetoothA2DPSink a2dp_sink;
 static TaskHandle_t micTask = nullptr;
@@ -30,9 +32,9 @@ static TaskHandle_t micTask = nullptr;
 static char lastTitle[64] = "";
 // Written from the title callback, read from the audio callback (both Bluetooth stack tasks).
 static volatile bool blankTrackPlaying = false; // latest title is BLANK_TRACK_TITLE
-// Approximate: starts when the title is received, not when the audio actually starts.
+// Set when the title is received, then corrected by the phone's play position reports.
 static volatile uint32_t blankTrackStartMs = 0;
-static volatile bool blankDone = false; // already blanked for this play of the track
+static volatile bool blankDone = false; // already blanked, or fast forwarded past the blank
 static int16_t maxSample = 0, minSample = 0;
 static uint32_t quietSampleRun = 0;
 
@@ -98,6 +100,27 @@ static void onMetadata(uint8_t attributeId, const uint8_t* text) {
   }
 }
 
+// Keeps the song timer in step with the phone, so that seeking (and pausing) works (AVRCP).
+static void onPlayPosition(uint32_t positionMs) {
+  if (positionMs == UINT32_MAX) { // the phone doesn't know the position
+    return;
+  }
+  const uint32_t expectedMs = millis() - blankTrackStartMs;
+  // Fast forwarding past the start of the ramp skips the ramp and the blank. Normal playback also
+  // gets there, but without jumping ahead of the timer.
+  if (positionMs >= BLANK_AFTER_MS && positionMs > expectedMs + SEEK_TOLERANCE_MS) {
+    blankDone = true;
+  } else if (
+    positionMs < BLANK_AFTER_MS &&
+    (positionMs + SEEK_TOLERANCE_MS < expectedMs || positionMs + SEEK_TOLERANCE_MS < BLANK_AFTER_MS)
+  ) {
+    // Rewinding to before the ramp arms it again
+    blankDone = false;
+    quietSampleRun = 0;
+  }
+  blankTrackStartMs = millis() - positionMs;
+}
+
 static void audioDataCallback(const uint8_t* data, uint32_t length) {
   writeBtSamples(data, length);
 
@@ -146,6 +169,7 @@ void setupBluetoothAudio(TaskHandle_t collectSamplesTask, const char* deviceName
   a2dp_sink.set_on_connection_state_changed(onConnectionStateChanged);
   a2dp_sink.set_avrc_metadata_attribute_mask(ESP_AVRC_MD_ATTR_TITLE);
   a2dp_sink.set_avrc_metadata_callback(onMetadata);
+  a2dp_sink.set_avrc_rn_play_pos_callback(onPlayPosition, 1); // report every 1 second
   // false = don't route audio to I2S output, deliver raw PCM to our callback
   a2dp_sink.set_stream_reader(audioDataCallback, false);
   a2dp_sink.start(deviceName);
