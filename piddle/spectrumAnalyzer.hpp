@@ -9,7 +9,11 @@ void setupSpectrumAnalyzer();
 // Set the driver brightness to `requestedBrightness` (0-255), lowered as needed to keep the current
 // contents of `leds` within the power budget and, if `showConverterLeds`, the diode limit. Call
 // before every show. Returns true if the power budget lowered it.
-bool setLimitedBrightness(uint8_t requestedBrightness, bool showConverterLeds);
+uint8_t getLimitedBrightness(uint8_t requestedBrightness, bool showConverterLeds);
+
+// Call after every show. At most once a second, logs the estimated power at the requested and at
+// the applied brightness from the last setLimitedBrightness, plus the average of the last 60.
+void logPowerUsage();
 void collectSamples();
 
 // Write mono samples from a Bluetooth A2DP stream into the shared circular buffer.

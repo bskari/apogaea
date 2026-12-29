@@ -375,7 +375,11 @@ void writeBtSamples(const uint8_t* stereoData, uint32_t length) {
   }
 }
 
-bool setLimitedBrightness(const uint8_t requestedBrightness, const bool showConverterLeds) {
+// Brightnesses from the last setLimitedBrightness call, for logPowerUsage
+static uint8_t lastRequestedBrightness = 0;
+static uint8_t lastAppliedBrightness = 0;
+
+uint8_t getLimitedBrightness(const uint8_t requestedBrightness, const bool showConverterLeds) {
   int diodeBrightness = 255;
   if (showConverterLeds) {
     CRGB firstLeds[STRIP_COUNT];
@@ -392,8 +396,8 @@ bool setLimitedBrightness(const uint8_t requestedBrightness, const bool showConv
       50
     ), static_cast<unsigned char>(32));
   }
-  // My voltage converter can only output 10A, so limit to half of that
-  const float maxAmps = 5.0f;
+  // My voltage converter can only output 10A
+  const float maxAmps = 8.0f;
   const int limitedBrightness = maxBrightnessForAmps12V(
     reinterpret_cast<CRGB*>(leds),
     STRIP_COUNT * LEDS_PER_STRIP,
@@ -401,8 +405,62 @@ bool setLimitedBrightness(const uint8_t requestedBrightness, const bool showConv
     maxAmps
   );
 
-  driver.setBrightness(min(diodeBrightness, limitedBrightness));
-  return limitedBrightness < requestedBrightness;
+  lastRequestedBrightness = requestedBrightness;
+  lastAppliedBrightness = min(diodeBrightness, limitedBrightness);
+  return limitedBrightness;
+}
+
+[[maybe_unused]] void logPowerUsage() {
+  static uint32_t lastLogMs = 0;
+  if (millis() - lastLogMs <= 2000) {
+    return;
+  }
+  lastLogMs = millis();
+
+  const CRGB* const pixels = reinterpret_cast<CRGB*>(leds);
+  const size_t pixelCount = STRIP_COUNT * LEDS_PER_STRIP;
+  const float volts = 12.0f;
+  // Integer milliwatts, so printf doesn't need float formatting on the small display task stack
+  const uint32_t unlimitedMw =
+    estimateAmps12V(pixels, pixelCount, lastRequestedBrightness) * volts * 1000.0f;
+  const uint32_t actualMw =
+    estimateAmps12V(pixels, pixelCount, lastAppliedBrightness) * volts * 1000.0f;
+
+  // Ring buffers of the most recent measurements
+  static constexpr int HISTORY_LENGTH = 30;
+  static uint32_t unlimitedHistory[HISTORY_LENGTH];
+  static uint32_t actualHistory[HISTORY_LENGTH];
+  static int next = 0;
+  static int count = 0;
+  unlimitedHistory[next] = unlimitedMw;
+  actualHistory[next] = actualMw;
+  next = (next + 1) % HISTORY_LENGTH;
+  count = min(count + 1, HISTORY_LENGTH);
+
+  uint32_t unlimitedSum = 0;
+  uint32_t actualSum = 0;
+  for (int i = 0; i < count; ++i) {
+    unlimitedSum += unlimitedHistory[i];
+    actualSum += actualHistory[i];
+  }
+
+  Serial.printf(
+    "Power unlimited: %lu mW %lu mA (brightness %u), actual: %lu mW %lu mA (brightness %u)\n",
+    static_cast<unsigned long>(unlimitedMw),
+    static_cast<unsigned long>(unlimitedMw / volts),
+    lastRequestedBrightness,
+    static_cast<unsigned long>(actualMw),
+    static_cast<unsigned long>(actualMw / volts),
+    lastAppliedBrightness
+  );
+  Serial.printf(
+    "Power average of last %d: unlimited %lu mW %lu mA, actual %lu mW %lu mA\n",
+    count,
+    static_cast<unsigned long>(unlimitedSum / count),
+    static_cast<unsigned long>(unlimitedSum / count / volts),
+    static_cast<unsigned long>(actualSum / count),
+    static_cast<unsigned long>(actualSum / count / volts)
+  );
 }
 
 void displaySpectrumAnalyzer(
@@ -511,7 +569,9 @@ void displaySpectrumAnalyzer(
   );
 
   // Must happen before the converter LEDs are blanked and the indicator is drawn below
-  const bool isLimited = setLimitedBrightness(sliderBrightness, showConverterLeds);
+  const uint8_t limitBrightness = getLimitedBrightness(sliderBrightness, showConverterLeds);
+  driver.setBrightness(min(limitBrightness, sliderBrightness));
+  const bool isLimited = limitBrightness > sliderBrightness;
 
   // Light up the last LED if we're limited
   const auto limitedColor = isLimited ? CRGB::Red : CRGB::Black;
@@ -535,6 +595,9 @@ void displaySpectrumAnalyzer(
   }
 
   driver.showPixels(NO_WAIT);
+  #if LOG_DEBUG
+    logPowerUsage();
+  #endif
   #if LOG_TIMING
     const auto show_us = micros() - part_us;
   #endif

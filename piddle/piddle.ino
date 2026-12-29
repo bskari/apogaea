@@ -536,10 +536,12 @@ void displayLedsFunction(void*) {
           leds[i][0] = CRGB::Black;
         }
       }
-      setLimitedBrightness(
+      const uint8_t limitedBrightness = getLimitedBrightness(
         min(configuration.brightnessSlider * 255 / 100, 255),
         configuration.showConverterLedsSwitch);
+      driver.setBrightness(limitedBrightness);
       driver.showPixels();
+      logPowerUsage();
       swapChannels(configuration.rgb);
       xSemaphoreGive(artNetPixelsMutex);
       continue;
