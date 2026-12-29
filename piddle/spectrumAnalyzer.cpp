@@ -80,7 +80,6 @@ extern I2SClocklessLedDriver driver;
 // leds doubles as the scrolling history. The display-only edits to position 0 (dim/black) are
 // undone at the start of the next frame from this copy, so they don't scroll into the history.
 static CRGB savedFirstLeds[STRIP_COUNT];
-static unsigned char brightness = 64;
 
 static void computeFft();
 static void renderFft(uint8_t palette, bool normalizeBands, const uint16_t rgb, const uint8_t skipStrip);
@@ -376,6 +375,36 @@ void writeBtSamples(const uint8_t* stereoData, uint32_t length) {
   }
 }
 
+bool setLimitedBrightness(const uint8_t requestedBrightness, const bool showConverterLeds) {
+  int diodeBrightness = 255;
+  if (showConverterLeds) {
+    CRGB firstLeds[STRIP_COUNT];
+    for (int i = 0; i < STRIP_COUNT; ++i) {
+      firstLeds[i] = leds[i][0];
+    };
+    // The first LED in each strip is powered through a 1N4148 diode. Limit
+    // brightness so it stays under 50 mA.
+    diodeBrightness = min(calculate_max_brightness_for_power_vmA(
+      firstLeds,
+      STRIP_COUNT,
+      255,
+      5,
+      50
+    ), static_cast<unsigned char>(32));
+  }
+  // My voltage converter can only output 10A, so limit to half of that
+  const float maxAmps = 5.0f;
+  const int limitedBrightness = maxBrightnessForAmps12V(
+    reinterpret_cast<CRGB*>(leds),
+    STRIP_COUNT * LEDS_PER_STRIP,
+    requestedBrightness,
+    maxAmps
+  );
+
+  driver.setBrightness(min(diodeBrightness, limitedBrightness));
+  return limitedBrightness < requestedBrightness;
+}
+
 void displaySpectrumAnalyzer(
   uint8_t brightness_p,
   const uint8_t palette,
@@ -481,40 +510,14 @@ void displaySpectrumAnalyzer(
     255
   );
 
-  int diodeBrightness = 255;
-  if (showConverterLeds) {
-    CRGB firstLeds[STRIP_COUNT];
-    for (int i = 0; i < STRIP_COUNT; ++i) {
-      firstLeds[i] = leds[i][0];
-    };
-    // The first LED in each strip is powered through a 1N4148 diode. Limit
-    // brightness so it stays under 50 mA.
-    diodeBrightness = min(calculate_max_brightness_for_power_vmA(
-      firstLeds,
-      STRIP_COUNT,
-      255,
-      5,
-      50
-    ), static_cast<unsigned char>(32));
-  }
-  // My voltage converter can only output 10A, so limit to half of that
-  const float maxAmps = 5.0f;
-  const int limitedBrightness = maxBrightnessForAmps12V(
-    reinterpret_cast<CRGB*>(leds),
-    STRIP_COUNT * LEDS_PER_STRIP,
-    sliderBrightness,
-    maxAmps
-  );
+  // Must happen before the converter LEDs are blanked and the indicator is drawn below
+  const bool isLimited = setLimitedBrightness(sliderBrightness, showConverterLeds);
 
   // Light up the last LED if we're limited
-  const bool isLimited = limitedBrightness < brightness;
   const auto limitedColor = isLimited ? CRGB::Red : CRGB::Black;
   for (int i = 0; i < STRIP_COUNT; ++i) {
     leds[i][LEDS_PER_STRIP - BLANK_LEDS_AT_END + 5] = limitedColor;
   }
-
-  brightness = min(diodeBrightness, limitedBrightness);
-  driver.setBrightness(brightness);
 
   if (!showConverterLeds) {
     for (int i = 0; i < STRIP_COUNT; ++i) {

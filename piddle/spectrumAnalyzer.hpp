@@ -5,6 +5,11 @@
 
 void displaySpectrumAnalyzer(uint8_t brightness_p, uint8_t palette, bool normalizeBands, uint8_t sensitivity_p, uint8_t speed_p, uint16_t rgb, bool showConverterLeds, uint8_t skipStrip);
 void setupSpectrumAnalyzer();
+
+// Set the driver brightness to `requestedBrightness` (0-255), lowered as needed to keep the current
+// contents of `leds` within the power budget and, if `showConverterLeds`, the diode limit. Call
+// before every show. Returns true if the power budget lowered it.
+bool setLimitedBrightness(uint8_t requestedBrightness, bool showConverterLeds);
 void collectSamples();
 
 // Write mono samples from a Bluetooth A2DP stream into the shared circular buffer.
